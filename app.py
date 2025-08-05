@@ -9,7 +9,6 @@ from models import User
 from forms import LoginForm, RegisterForm
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
-import mysql.connector
 from bs4 import BeautifulSoup
 
 # Flask app and LoginManager initialization
@@ -47,13 +46,26 @@ def get_summary_from_huggingface(text):
         return "Summary failed due to error."
 
 # DB Connection Helper
+
 def get_db_connection():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="admin",  # Replace with your MySQL password
-        database="ainote"
-    )
+    import mysql.connector
+    # Use TiDB if TIDB_HOST is set, else use local MySQL
+    if os.getenv('TIDB_HOST'):
+        return mysql.connector.connect(
+            host=os.getenv('TIDB_HOST'),
+            port=int(os.getenv('TIDB_PORT', '4000')),
+            user=os.getenv('TIDB_USER'),
+            password=os.getenv('TIDB_PASSWORD'),
+            database=os.getenv('TIDB_DB_NAME'),
+            ssl_ca=os.getenv('TIDB_CA_PATH')
+        )
+    else:
+        return mysql.connector.connect(
+            host=os.getenv('MYSQL_HOST', 'localhost'),
+            user=os.getenv('MYSQL_USER', 'root'),
+            password=os.getenv('MYSQL_PASSWORD', 'admin'),
+            database=os.getenv('MYSQL_DB', 'notes_app')
+        )
 
 # Flask-Login user loader
 def get_user_by_id(user_id):
@@ -88,8 +100,11 @@ def register():
             cursor.execute("INSERT INTO users (username, password) VALUES (%s, %s)", (username, hashed_password))
             conn.commit()
             return redirect(url_for('login'))
-        except mysql.connector.errors.IntegrityError:
-            flash("User already exists", "danger")
+        except Exception as e:
+            if "Duplicate entry" in str(e):
+                flash("User already exists", "danger")
+            else:
+                flash("Registration failed: " + str(e), "danger")
         finally:
             conn.close()
     return render_template('register.html', form=form, show_hero=False)
